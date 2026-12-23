@@ -1,0 +1,17 @@
+name = "chelaile-api"
+main = "worker/index.ts"
+compatibility_date = "2026-09-01"
+compatibility_flags = ["nodejs_compat", "brotli_content_encoding"]
+
+# Root config for Cloudflare Workers Builds (default `npx wrangler deploy`).
+# The upstream author's custom domains are intentionally not attached.
+workers_dev = true
+preview_urls = false
+
+[vars]
+DATA_BASE_URL = "https://cdn.jsdelivr.net/gh/Justintunsday/chelaile-api-server@main/data"
+# CORS_ORIGIN = "*"
+# API_KEY is a secret: `npx wrangler secret put API_KEY -c wrangler.toml`
+
+[observability]
+enabled = true
