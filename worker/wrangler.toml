@@ -3,16 +3,10 @@ main = "index.ts"
 compatibility_date = "2026-09-01"
 compatibility_flags = ["nodejs_compat", "brotli_content_encoding"]
 
-# Custom domain bound to this Worker (must be a zone in the same account).
-# Public access is via the custom domain only.
-workers_dev = false
+# Deploy to this account's workers.dev address. The upstream author's
+# custom domains are intentionally not attached to this deployment.
+workers_dev = true
 preview_urls = false
-[[routes]]
-pattern = "ts-api.tundrey.com"
-custom_domain = true
-[[routes]]
-pattern = "chelaile-api-docs.tundrey.com"
-custom_domain = true
 
 [vars]
 # Static city dataset (GitHub / jsDelivr). Falls back to the bundled
