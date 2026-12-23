@@ -5,6 +5,7 @@ compatibility_flags = ["nodejs_compat", "brotli_content_encoding"]
 
 # Root config for Cloudflare Workers Builds (default `npx wrangler deploy`).
 # The upstream author's custom domains are intentionally not attached.
+# Deployed automatically by Cloudflare Workers Builds on pushes to main.
 workers_dev = true
 preview_urls = false
 
