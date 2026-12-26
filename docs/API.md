@@ -573,28 +573,33 @@ The one or two buses expected to reach the target stop first, for an “arriving
 
 #### GET /v1/lines/timetable
 
-Line departure timetable. Only a few lines provide individual departure times; most Shanghai lines run at fixed intervals.
+First-stop departure timetable (upstream "首站发车预测"). When upstream has data (`timeTableType: 1`), `timetable` is an array of blocks: each block covers a time window (`fTime`–`eTime`), gives the headway (`depInterval` minutes / `depIntervalTips`), the departure times from the first stop (`times[]`, `schedules[].time`), and sometimes a forecast (`forecastDesc`, e.g. "下一班预计12:50从首站发车"). `depTitle` / `depDesc` / `tip` carry the upstream's own labels and disclaimer.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `city_id` | string | Yes | City ID |
 | `line_id` | string | Yes | Line ID |
-| `line_no` | string | Yes | **Passenger-facing short name** (`search.lines[].name`, e.g. `71`), rather than the internal `lineNo` (e.g. `r95817`) |
+| `line_no` | string | Yes | **Internal `lineNo`** from `search.lines[].lineNo` (e.g. `r95817`). Passing the rider-facing name (`71`) makes upstream answer `timeTableType: 2` (interval) with no schedule. |
 | `direction` | `"0" \| "1"` | Yes | Direction |
 
 ```json
 {
   "line": { "lineId": "21283603183", "name": "71", "direction": 0, "startSn": "...", "endSn": "..." },
-  "timeTableType": 2,
-  "mode": "interval",
-  "timetable": null,
-  "note": "This line runs at a fixed interval — the upstream does not return per-trip departure times. ..."
+  "timeTableType": 1,
+  "mode": "scheduled",
+  "timetable": [
+    { "fTime": "05:30", "eTime": "06:00", "depInterval": 10, "depIntervalTips": "10分钟/班", "times": ["05:30", "05:40", "05:50"] },
+    { "fTime": "06:00", "eTime": "10:00", "depInterval": 7, "depIntervalTips": "7分钟/班", "times": ["06:00", "..."] }
+  ],
+  "depTitle": "首站发车预测",
+  "depDesc": "...",
+  "tip": "发车预测仅供参考，请注意提前候车"
 }
 ```
 
 `mode` values: `scheduled` (individual departures), `interval` (fixed intervals), `special`, or `unknown`.
 
-> For first/last departures or operating hours, prefer `/v1/lines/detail`; its `firstTime/lastTime` are more reliable.
+> Departure times are from the **first stop**, not arrival times at your stop. They are predictions, and not every line has them. For operating hours prefer `/v1/lines/detail` (`firstTime`/`lastTime`).
 
 #### GET /v1/lines/refresh
 

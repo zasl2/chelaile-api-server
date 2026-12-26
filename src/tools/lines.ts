@@ -82,7 +82,7 @@ export const TimetableInput = z
       .string()
       .min(1)
       .describe(
-        "Rider-facing short name (search.lines[].name), e.g. '71'. NOT the internal lineNo like 'r95817'.",
+        "Internal lineNo from search.lines[].lineNo, e.g. 'r95817' (NOT the rider-facing name '71' — upstream returns the interval mode without a schedule for names).",
       ),
     direction: z.enum(["0", "1"]),
     response_format: ResponseFormatSchema,
@@ -193,6 +193,23 @@ interface RawBusListResponse {
 
 interface RawLineRouteResponse {
   route?: Array<{ lat: number; lng: number; stopOrder?: number }>;
+}
+
+interface RawTimetableBlock {
+  fTime?: string;
+  eTime?: string;
+  depInterval?: number;
+  depIntervalTips?: string;
+  times?: string[];
+  forecastDesc?: string;
+  type?: number;
+}
+
+interface RawTimetableEnvelope {
+  depTitle?: string;
+  depDesc?: string;
+  tip?: string;
+  timetable?: RawTimetableBlock[];
 }
 
 interface RawTimetableResponse {
@@ -310,6 +327,9 @@ export interface LeanTimetable {
   timeTableType: number;
   mode: "scheduled" | "interval" | "special" | "unknown";
   timetable: unknown[] | null;
+  depTitle?: string;
+  depDesc?: string;
+  tip?: string;
   note?: string;
 }
 
@@ -488,6 +508,17 @@ export function reshapeTimetable(raw: RawTimetableResponse): LeanTimetable {
       : mode === "scheduled"
         ? undefined
         : "Timetable type not recognised; fall back to bus_get_line_detail.";
+  // The upstream sends `timetable` as an envelope object wrapping the block list
+  // (`{ depTitle, depDesc, tip, timetable: [...] }`); older fixtures use a bare array.
+  const envelope =
+    raw.timetable && typeof raw.timetable === "object" && !Array.isArray(raw.timetable)
+      ? (raw.timetable as RawTimetableEnvelope)
+      : null;
+  const timetable = Array.isArray(raw.timetable)
+    ? raw.timetable
+    : envelope && Array.isArray(envelope.timetable)
+      ? envelope.timetable
+      : null;
   return {
     line: {
       lineId: raw.line?.lineId ?? "",
@@ -498,7 +529,10 @@ export function reshapeTimetable(raw: RawTimetableResponse): LeanTimetable {
     },
     timeTableType: type,
     mode,
-    timetable: Array.isArray(raw.timetable) ? raw.timetable : null,
+    timetable,
+    ...(envelope?.depTitle ? { depTitle: envelope.depTitle } : {}),
+    ...(envelope?.depDesc ? { depDesc: envelope.depDesc } : {}),
+    ...(envelope?.tip ? { tip: envelope.tip } : {}),
     note,
   };
 }
@@ -755,7 +789,17 @@ export function renderTimetable(d: LeanTimetable): string {
   ];
   if (d.timetable && d.timetable.length) {
     lines.push(`- ${d.timetable.length} schedule entr${d.timetable.length === 1 ? "y" : "ies"} (json mode to read)`);
+    for (const block of d.timetable as RawTimetableBlock[]) {
+      if (!block || typeof block !== "object" || (!("fTime" in block) && !("times" in block))) continue;
+      const trips = Array.isArray(block.times) ? block.times.length : 0;
+      const span = `${block.fTime ?? "?"}-${block.eTime ?? "?"}`;
+      const headway = block.depIntervalTips ? ` ${block.depIntervalTips}` : "";
+      const forecast = block.forecastDesc ? ` | ${block.forecastDesc}` : "";
+      lines.push(`  - ${span}${headway}: ${trips} trip(s)${forecast}`);
+    }
   }
+  if (d.depTitle) lines.push(`- ${d.depTitle}`);
+  if (d.tip) lines.push(`- ${d.tip}`);
   if (d.note) lines.push(`- ${d.note}`);
   return lines.join("\n");
 }
@@ -1014,7 +1058,7 @@ Returns (json):
 Args:
   - city_id (string, required)
   - line_id (string, required)
-  - line_no (string, required): rider-facing short name from bus_search.lines[].name (e.g. '71'). Do NOT pass the internal lineNo like 'r95817'.
+  - line_no (string, required): internal lineNo from bus_search.lines[].lineNo (e.g. 'r95817'). Passing the rider-facing name ('71') makes upstream answer with timeTableType=2 (interval) and no schedule.
   - direction ('0'|'1'): the line direction
   - response_format ('markdown' | 'json')
 

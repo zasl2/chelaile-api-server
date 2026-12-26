@@ -395,6 +395,20 @@ describe("reshapeTimetable", () => {
     expect(out.note).toBeUndefined();
   });
 
+  test("accepts the upstream envelope object (blocks + depTitle/depDesc/tip)", () => {
+    const blocks = [{ fTime: "05:30", eTime: "06:00", depIntervalTips: "10分钟/班", times: ["05:30", "05:40"] }];
+    const out = reshapeTimetable({
+      line: { lineId: "L1", name: "71", direction: 0 },
+      timeTableType: 1,
+      timetable: { depTitle: "首站发车预测", depDesc: "desc", tip: "tip", timetable: blocks },
+    });
+    expect(out.mode).toBe("scheduled");
+    expect(out.timetable).toEqual(blocks);
+    expect(out.depTitle).toBe("首站发车预测");
+    expect(out.depDesc).toBe("desc");
+    expect(out.tip).toBe("tip");
+  });
+
   test("type=2 → mode=interval with interval note", () => {
     const out = reshapeTimetable({ timeTableType: 2 });
     expect(out.mode).toBe("interval");
