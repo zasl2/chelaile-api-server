@@ -438,18 +438,33 @@ waiting for one large response.
 Parameters are the same as `/v1/stops/detail` (`city_id`, `physical_st_id`, optional
 `namesake_st_id`, `first_line_id`, `lat`, `lng`). Events arrive in this order:
 
-1. `station`: station plus every direction, initial buses, and `rawStopDetail`
-2. `realtime`: refreshed vehicles for every direction in upstream order, plus `rawRefresh`
-3. `routes`: route stops, internal `lineNo`, reverse-direction data, `preArrivalTime`, `depDesc`,
-   and each direction's `rawLineDetail`
-4. `route`: each direction's raw route geometry in `rawRoute`
-5. `timetables`: first-stop timetable for every direction plus `rawTimetable`
+1. `station`: `rawStopDetail` (stop detail response) and `rawNearby` (nearby-stops response for the
+   same physical stop, or `null` if that fallback failed)
+2. `realtime`: `rawRefresh[]` (one upstream batch-refresh response per request; each covers up to
+   10 lines)
+3. `routes`: `rawLineDetails[]`, each `{ lineId, raw }` with the complete upstream line-detail JSON
+4. `route`: `rawRoutes[]`, each `{ lineId, raw }` with the complete upstream route JSON
+5. `timetables`: `rawTimetables[]`, each `{ lineId, raw }` with the complete upstream timetable JSON
 6. `done`: counts and warnings
 
 An `error` event is sent if the upstream request fails after the stream has started. The endpoint
-is `no-store`; the Worker makes the per-direction upstream queries internally. The `raw*` fields are
-the upstream JSON objects without field-name, unit, or ordering conversion; the page sorts and
-formats them locally.
+is `no-store`; the Worker makes the per-direction upstream queries internally. Every payload is the
+upstream JSON object verbatim: no field renaming, unit conversion, sorting, filtering or reshaping.
+The Worker only adds `type`, `at` and the `lineId` key needed to match a raw body to its line. The
+client derives everything else (vehicle order, minutes, departure text, timetable blocks) locally.
+
+```json
+{"type":"station","at":"...","rawStopDetail":{ "stationList": [ ... ] },"rawNearby":{ "nearSts": [ ... ] }}
+{"type":"realtime","at":"...","rawRefresh":[ { "lines": [ ... ] } ]}
+{"type":"routes","at":"...","rawLineDetails":[{"lineId":"095180331769","raw":{ "line": { ... }, "stations": [ ... ], "buses": [ ... ] }}]}
+{"type":"route","at":"...","rawRoutes":[{"lineId":"095180331769","raw":{ "route": [ ... ] }}]}
+{"type":"timetables","at":"...","rawTimetables":[{"lineId":"095180331769","raw":{ "timeTableType": 0 }}]}
+{"type":"done","at":"...","counts":{ "directions": 3, "...": 0 },"warnings":[],"generatedAt":"..."}
+```
+
+`rawNearby` matters because upstream stop detail occasionally returns a duplicate platform row whose
+line entries have no `lineId`. The client merges `rawStopDetail.stationList[].lines[]` with the
+matching stop in `rawNearby.nearSts[]` to recover every line without altering either response.
 
 ### 3.5 Lines
 

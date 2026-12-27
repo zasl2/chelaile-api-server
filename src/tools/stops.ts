@@ -110,7 +110,7 @@ interface RawSubwayLine {
   sublines?: RawSubwaySubline[];
 }
 
-interface RawNearStop {
+export interface RawNearStop {
   sId?: string;
   sn?: string;
   distance?: number;
@@ -122,7 +122,7 @@ interface RawNearStop {
   subwayV2Lines?: RawSubwayLine[];
 }
 
-interface RawNearbyResponse {
+export interface RawNearbyResponse {
   nearSts?: RawNearStop[];
 }
 
@@ -352,13 +352,12 @@ export function reshapeStopDetail(raw: RawStopDetailResponse): LeanStopDetail {
 
 // ---------- fetch (shared by MCP tools and HTTP API) ----------
 
-export async function fetchNearbyStops(
+export async function fetchNearbyStopsRaw(
   cityId: string,
   lat: string,
   lng: string,
-  limit: number,
-): Promise<LeanNearby> {
-  const raw = await request<RawNearbyResponse>(
+): Promise<RawNearbyResponse> {
+  return request<RawNearbyResponse>(
     `${BASE_URL}/bus/stop!encryptedHomePage.action`,
     {
       ...DEFAULT_PARAMS,
@@ -372,6 +371,15 @@ export async function fetchNearbyStops(
       permission: "0",
     },
   );
+}
+
+export async function fetchNearbyStops(
+  cityId: string,
+  lat: string,
+  lng: string,
+  limit: number,
+): Promise<LeanNearby> {
+  const raw = await fetchNearbyStopsRaw(cityId, lat, lng);
   return reshapeNearby(raw, limit);
 }
 
