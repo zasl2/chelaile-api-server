@@ -46,8 +46,6 @@ curl "http://127.0.0.1:8787/v1/search?city_id=034&keyword=71"
 | `GET /v1/search/more` | Paginated additional results for a category |
 | `GET /v1/stops/nearby` | Nearby stops and realtime arrivals |
 | `GET /v1/stops/detail` | All lines at a stop, live buses, and nearby metro services |
-| `GET /v1/stops/board` | One-request stop board: every direction, route stops, up to 3 live buses and timetables |
-| `GET /v1/stops/board/stream` | Progressive NDJSON stop board: station, realtime, routes, then timetables |
 | `GET /v1/lines/detail` | Complete stop list and current buses (metro lines unsupported) |
 | `GET /v1/lines/route` | Route geometry for maps |
 | `GET /v1/lines/realtime` | Realtime ETA at a target stop |

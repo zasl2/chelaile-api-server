@@ -429,46 +429,6 @@ All lines serving a physical stop, live buses, and nearby metro services.
 
 Multiple `stations[]` entries indicate that the stop name corresponds to several physical platforms.
 
-#### GET /v1/stops/board
-
-One request for an elder-friendly stop page: every route direction, the full stop list for each
-direction, live buses, and the first-stop timetable. The Worker fetches stop detail first, then
-line details, batch realtime data, and timetables in parallel.
-
-| Parameter | Type | Required | Description |
-| --- | --- | --- | --- |
-| `city_id` | string | Yes | City ID |
-| `physical_st_id` | string | Yes | From `/v1/stops/nearby` or `/v1/search` |
-| `namesake_st_id` | string | No | From the same source |
-| `first_line_id` | string | No | Highlight a particular line |
-| `lat` / `lng` | number string | No | Include to receive `distance` |
-
-Response shape:
-
-- `station`: stop identity, coordinates, metro services, `directionCount`, and `platforms`
-- `directions[]`: route metadata, internal `lineNo`, `routeStations[]`, `reverseDirection`,
-  `vehicles[]`, `timetable`, and `hasTimetable`
-- `vehicles[]` contains up to 3 already-dispatched buses, sorted by `eta.travelTime` ascending
-- `warnings[]` reports a failed per-direction query without failing the whole stop
-- `counts`: direction and timetable totals
-
-The endpoint is `no-store` and returns realtime data. A 12-direction stop makes roughly 27
-upstream subrequests inside one Worker invocation. Normal stops fit the Workers free-plan
-subrequest limit; extremely large interchanges may need to be split.
-
-#### GET /v1/stops/board/stream
-
-Same parameters as `/v1/stops/board`, returned as newline-delimited JSON so the PWA can render
-without waiting for the complete response. Events arrive in this order:
-
-1. `station`: station plus every direction and the first bus from stop detail
-2. `realtime`: refreshed vehicles for every direction
-3. `routes`: route stops, internal `lineNo`, and reverse-direction data
-4. `timetables`: first-stop timetable for every direction
-5. `done`: counts and warnings
-
-An `error` event is sent if the upstream request fails after the stream has started.
-
 ### 3.5 Lines
 
 #### GET /v1/lines/detail
