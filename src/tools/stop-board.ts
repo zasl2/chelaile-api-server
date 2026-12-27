@@ -227,23 +227,20 @@ export async function fetchStopBoard(
   }
 
   const warnings: StopBoardWarning[] = [];
-  const lines = [...station.lines];
-
-  // Upstream stop detail sometimes returns a duplicate station row with stub
-  // line names but no lineId (for example a line that is present in nearby
-  // results). Recover those lines from nearby so the board is not silently
-  // missing a route.
-  const knownLineNames = new Set(lines.map((line) => line.name.trim()));
-  const missingNames = new Set<string>();
-  for (const rawStation of rawStopDetail.stationList ?? []) {
-    for (const rawLine of rawStation.lines ?? []) {
-      const name = rawLine.line?.name?.trim();
-      if (name && !rawLine.line?.lineId && !knownLineNames.has(name)) {
-        missingNames.add(name);
-      }
+  const lines: StopLine[] = [];
+  const seenLineIds = new Set<string>();
+  for (const platform of detail.stations) {
+    for (const line of platform.lines) {
+      if (!line.lineId || seenLineIds.has(line.lineId)) continue;
+      seenLineIds.add(line.lineId);
+      lines.push(line);
     }
   }
-  if (missingNames.size && station.lat != null && station.lng != null) {
+
+  // Upstream stop detail occasionally omits a line or returns a duplicate
+  // station row with a stub line name and no lineId. Nearby is the canonical
+  // list for the same physical stop, so merge any missing lineId from it.
+  if (station.lat != null && station.lng != null) {
     try {
       const nearby = await fetchNearbyStops(
         args.cityId,
@@ -256,9 +253,9 @@ export async function fetchStopBoard(
           (item) =>
             item.physicalStId === args.physicalStId ||
             item.sId === station.sId,
-        ) ?? nearby.stops[0];
+        );
       for (const line of nearbyStop?.lines ?? []) {
-        if (!line.lineId || !missingNames.has(line.name.trim())) continue;
+        if (!line.lineId) continue;
         if (lines.some((item) => item.lineId === line.lineId)) continue;
         lines.push({
           lineId: line.lineId,
