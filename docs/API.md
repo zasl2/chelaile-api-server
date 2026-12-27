@@ -443,9 +443,8 @@ Parameters are the same as `/v1/stops/detail` (`city_id`, `physical_st_id`, opti
 2. `realtime`: `rawRefresh[]` (one upstream batch-refresh response per request; each covers up to
    10 lines)
 3. `routes`: `rawLineDetails[]`, each `{ lineId, raw }` with the complete upstream line-detail JSON
-4. `route`: `rawRoutes[]`, each `{ lineId, raw }` with the complete upstream route JSON
-5. `timetables`: `rawTimetables[]`, each `{ lineId, raw }` with the complete upstream timetable JSON
-6. `done`: counts and warnings
+4. `timetables`: `rawTimetables[]`, each `{ lineId, raw }` with the complete upstream timetable JSON
+5. `done`: `counts`, `warnings` and `generatedAt`
 
 An `error` event is sent if the upstream request fails after the stream has started. The endpoint
 is `no-store`; the Worker makes the per-direction upstream queries internally. Every payload is the
@@ -457,9 +456,8 @@ client derives everything else (vehicle order, minutes, departure text, timetabl
 {"type":"station","at":"...","rawStopDetail":{ "stationList": [ ... ] },"rawNearby":{ "nearSts": [ ... ] }}
 {"type":"realtime","at":"...","rawRefresh":[ { "lines": [ ... ] } ]}
 {"type":"routes","at":"...","rawLineDetails":[{"lineId":"095180331769","raw":{ "line": { ... }, "stations": [ ... ], "buses": [ ... ] }}]}
-{"type":"route","at":"...","rawRoutes":[{"lineId":"095180331769","raw":{ "route": [ ... ] }}]}
 {"type":"timetables","at":"...","rawTimetables":[{"lineId":"095180331769","raw":{ "timeTableType": 0 }}]}
-{"type":"done","at":"...","counts":{ "directions": 3, "...": 0 },"warnings":[],"generatedAt":"..."}
+{"type":"done","counts":{ "directions": 3, "failedRefreshBatches": 0, "failedLineDetails": 0, "failedTimetables": 0 },"warnings":[],"generatedAt":"..."}
 ```
 
 `rawNearby` matters because upstream stop detail occasionally returns a duplicate platform row whose

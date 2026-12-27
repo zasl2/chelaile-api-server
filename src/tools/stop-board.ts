@@ -1,13 +1,9 @@
 import {
   fetchLineDetailRaw,
-  fetchLineRouteRaw,
   fetchRefreshRaw,
   fetchTimetableRaw,
   type RawLineDetailResponse,
-  type RawLineRouteResponse,
   type RawRefreshResponse,
-  type RawTimetableBlock,
-  type RawTimetableEnvelope,
   type RawTimetableResponse,
 } from "./lines.js";
 import {
@@ -28,18 +24,15 @@ export interface StopBoardArgs {
 }
 
 export interface StopBoardWarning {
-  stage: "stop_detail" | "refresh" | "line_detail" | "route" | "timetable";
+  stage: "stop_detail" | "nearby" | "refresh" | "line_detail" | "timetable";
   lineId?: string;
   message: string;
 }
 
 export interface StopBoardCounts {
   directions: number;
-  timetablesWithSchedule: number;
-  timetablesWithoutSchedule: number;
-  failedLineDetails: number;
   failedRefreshBatches: number;
-  failedRoutes: number;
+  failedLineDetails: number;
   failedTimetables: number;
 }
 
@@ -70,14 +63,6 @@ export type StopBoardStreamEvent =
       }>;
     }
   | {
-      type: "route";
-      at: string;
-      rawRoutes: Array<{
-        lineId: string;
-        raw: RawLineRouteResponse | null;
-      }>;
-    }
-  | {
       type: "timetables";
       at: string;
       rawTimetables: Array<{
@@ -87,7 +72,6 @@ export type StopBoardStreamEvent =
     }
   | {
       type: "done";
-      at: string;
       counts: StopBoardCounts;
       warnings: StopBoardWarning[];
       generatedAt: string;
@@ -102,8 +86,6 @@ export interface StopBoardResult {
 
 interface LineSeed {
   lineId: string;
-  name: string;
-  direction: number;
   targetOrder?: number;
   targetStationId?: string;
 }
@@ -115,40 +97,28 @@ function errorMessage(error: unknown): string {
 function emptyCounts(): StopBoardCounts {
   return {
     directions: 0,
-    timetablesWithSchedule: 0,
-    timetablesWithoutSchedule: 0,
-    failedLineDetails: 0,
     failedRefreshBatches: 0,
-    failedRoutes: 0,
+    failedLineDetails: 0,
     failedTimetables: 0,
   };
 }
 
-function timetableBlocks(raw: RawTimetableResponse): RawTimetableBlock[] {
-  const value = raw.timetable;
-  if (Array.isArray(value)) return value as RawTimetableBlock[];
-  if (value && typeof value === "object") {
-    const envelope = value as RawTimetableEnvelope;
-    if (Array.isArray(envelope.timetable)) return envelope.timetable;
-  }
-  return [];
-}
-
 function addSeed(seeds: Map<string, LineSeed>, item: RawLineItem): void {
   const lineId = item.line?.lineId;
-  if (!lineId || seeds.has(lineId)) return;
-  const seed: LineSeed = {
-    lineId,
-    name: item.line?.name ?? "",
-    direction: item.line?.direction ?? 0,
-  };
-  if (item.targetStation?.order != null) {
+  if (!lineId) return;
+  let seed = seeds.get(lineId);
+  if (!seed) {
+    seed = { lineId };
+    seeds.set(lineId, seed);
+  }
+  // Stop detail rows and the nearby response both describe the same line;
+  // fill in whatever one of them is missing instead of dropping it.
+  if (seed.targetOrder == null && item.targetStation?.order != null) {
     seed.targetOrder = item.targetStation.order;
   }
-  if (item.targetStation?.sId) {
+  if (!seed.targetStationId && item.targetStation?.sId) {
     seed.targetStationId = item.targetStation.sId;
   }
-  seeds.set(lineId, seed);
 }
 
 // Upstream stop detail occasionally omits a line or returns a duplicate
@@ -214,7 +184,7 @@ export async function fetchStopBoard(
       );
     } catch (error) {
       warnings.push({
-        stage: "stop_detail",
+        stage: "nearby",
         message: `Nearby fallback failed: ${errorMessage(error)}`,
       });
     }
@@ -237,7 +207,7 @@ export async function fetchStopBoard(
   if (lines.length === 0) {
     const generatedAt = new Date().toISOString();
     const counts = emptyCounts();
-    await emit({ type: "done", at: generatedAt, counts, warnings, generatedAt });
+    await emit({ type: "done", counts, warnings, generatedAt });
     return { counts, warnings, generatedAt };
   }
 
@@ -265,9 +235,6 @@ export async function fetchStopBoard(
     lines.map((line) =>
       fetchLineDetailRaw(args.cityId, line.lineId, args.lat, args.lng),
     ),
-  );
-  const routePromise = Promise.allSettled(
-    lines.map((line) => fetchLineRouteRaw(args.cityId, line.lineId)),
   );
   const refreshPromise = Promise.allSettled(
     refreshBatches.map((lineStn) => fetchRefreshRaw(args.cityId, lineStn)),
@@ -316,37 +283,13 @@ export async function fetchStopBoard(
     })),
   });
 
-  const routeResults = await routePromise;
-  const rawRoutes = new Map<string, RawLineRouteResponse>();
-  let failedRoutes = 0;
-  routeResults.forEach((result, index) => {
-    const line = lines[index];
-    if (result.status === "fulfilled") {
-      rawRoutes.set(line.lineId, result.value);
-    } else {
-      failedRoutes++;
-      warnings.push({
-        stage: "route",
-        lineId: line.lineId,
-        message: errorMessage(result.reason),
-      });
-    }
-  });
-  await emit({
-    type: "route",
-    at: new Date().toISOString(),
-    rawRoutes: lines.map((line) => ({
-      lineId: line.lineId,
-      raw: rawRoutes.get(line.lineId) ?? null,
-    })),
-  });
-
   const timetableJobs: Array<{
     lineId: string;
     promise: Promise<RawTimetableResponse>;
   }> = [];
   for (const line of lines) {
-    const lineNo = rawLineDetails.get(line.lineId)?.line?.lineNo;
+    const detail = rawLineDetails.get(line.lineId)?.line;
+    const lineNo = detail?.lineNo;
     if (!lineNo) {
       warnings.push({
         stage: "timetable",
@@ -355,11 +298,12 @@ export async function fetchStopBoard(
       });
       continue;
     }
-    if (line.direction !== 0 && line.direction !== 1) {
+    const direction = detail?.direction;
+    if (direction !== 0 && direction !== 1) {
       warnings.push({
         stage: "timetable",
         lineId: line.lineId,
-        message: `Unsupported direction ${line.direction}.`,
+        message: `Line detail returned unsupported direction ${String(direction)}.`,
       });
       continue;
     }
@@ -369,7 +313,7 @@ export async function fetchStopBoard(
         cityId: args.cityId,
         lineId: line.lineId,
         lineNo,
-        direction: String(line.direction) as "0" | "1",
+        direction: String(direction) as "0" | "1",
       }),
     });
   }
@@ -401,34 +345,16 @@ export async function fetchStopBoard(
     })),
   });
 
-  const timetablesWithSchedule = lines.filter((line) => {
-    const raw = rawTimetables.get(line.lineId);
-    return (
-      raw?.timeTableType === 1 &&
-      raw.timetable != null &&
-      timetableBlocks(raw).length > 0
-    );
-  }).length;
-
   const generatedAt = new Date().toISOString();
   const counts: StopBoardCounts = {
     directions: lines.length,
-    timetablesWithSchedule,
-    timetablesWithoutSchedule: lines.length - timetablesWithSchedule,
+    failedRefreshBatches,
     failedLineDetails: lineDetailResults.filter(
       (result) => result.status === "rejected",
     ).length,
-    failedRefreshBatches,
-    failedRoutes,
     failedTimetables,
   };
-  await emit({
-    type: "done",
-    at: generatedAt,
-    counts,
-    warnings,
-    generatedAt,
-  });
+  await emit({ type: "done", counts, warnings, generatedAt });
 
   return { counts, warnings, generatedAt };
 }
