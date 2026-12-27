@@ -39,6 +39,7 @@ import {
 } from "../src/tools/city.js";
 import { fetchMyLocation, fetchReverseGeo } from "../src/tools/geo.js";
 import { fetchSearch, fetchSearchMore } from "../src/tools/search.js";
+import { fetchStopBoard } from "../src/tools/stop-board.js";
 import { fetchNearbyStops, fetchStopDetail } from "../src/tools/stops.js";
 import {
   fetchLineBuses,
@@ -364,6 +365,22 @@ async function stopDetail({ url }: Ctx): Promise<Response> {
   );
 }
 
+async function stopBoard({ url }: Ctx): Promise<Response> {
+  const q = parseParams(stopDetailQuery, Object.fromEntries(url.searchParams));
+  return json(
+    200,
+    await fetchStopBoard({
+      cityId: q.city_id,
+      physicalStId: q.physical_st_id,
+      namesakeStId: q.namesake_st_id,
+      firstLineId: q.first_line_id,
+      lat: q.lat,
+      lng: q.lng,
+    }),
+    NO_STORE,
+  );
+}
+
 async function lineDetail({ url }: Ctx): Promise<Response> {
   const q = parseParams(lineDetailQuery, Object.fromEntries(url.searchParams));
   return json(
@@ -461,6 +478,7 @@ const routes: Record<string, Handler> = {
   "/v1/search/more": searchMore,
   "/v1/stops/nearby": nearbyStops,
   "/v1/stops/detail": stopDetail,
+  "/v1/stops/board": stopBoard,
   "/v1/lines/detail": lineDetail,
   "/v1/lines/route": lineRoute,
   "/v1/lines/realtime": lineRealtime,
