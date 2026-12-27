@@ -15,6 +15,7 @@ import {
   type RawTimetableResponse,
 } from "./lines.js";
 import {
+  fetchNearbyStops,
   fetchStopDetailRaw,
   reshapeStopDetail,
   type LeanStation,
@@ -36,7 +37,7 @@ type RefreshLine = LeanRefresh["lines"][number];
 type RefreshBus = RefreshLine["buses"][number];
 
 export interface StopBoardWarning {
-  stage: "refresh" | "line_detail" | "route" | "timetable";
+  stage: "stop_detail" | "refresh" | "line_detail" | "route" | "timetable";
   lineId?: string;
   message: string;
 }
@@ -226,7 +227,64 @@ export async function fetchStopBoard(
   }
 
   const warnings: StopBoardWarning[] = [];
-  const lines = station.lines;
+  const lines = [...station.lines];
+
+  // Upstream stop detail sometimes returns a duplicate station row with stub
+  // line names but no lineId (for example a line that is present in nearby
+  // results). Recover those lines from nearby so the board is not silently
+  // missing a route.
+  const knownLineNames = new Set(lines.map((line) => line.name.trim()));
+  const missingNames = new Set<string>();
+  for (const rawStation of rawStopDetail.stationList ?? []) {
+    for (const rawLine of rawStation.lines ?? []) {
+      const name = rawLine.line?.name?.trim();
+      if (name && !rawLine.line?.lineId && !knownLineNames.has(name)) {
+        missingNames.add(name);
+      }
+    }
+  }
+  if (missingNames.size && station.lat != null && station.lng != null) {
+    try {
+      const nearby = await fetchNearbyStops(
+        args.cityId,
+        String(station.lat),
+        String(station.lng),
+        20,
+      );
+      const nearbyStop =
+        nearby.stops.find(
+          (item) =>
+            item.physicalStId === args.physicalStId ||
+            item.sId === station.sId,
+        ) ?? nearby.stops[0];
+      for (const line of nearbyStop?.lines ?? []) {
+        if (!line.lineId || !missingNames.has(line.name.trim())) continue;
+        if (lines.some((item) => item.lineId === line.lineId)) continue;
+        lines.push({
+          lineId: line.lineId,
+          name: line.name,
+          direction: line.direction,
+          startSn: "",
+          endSn: line.endSn,
+          ...(line.firstTime ? { firstTime: line.firstTime } : {}),
+          ...(line.lastTime ? { lastTime: line.lastTime } : {}),
+          ...(line.targetOrder != null
+            ? { targetOrder: line.targetOrder }
+            : {}),
+          ...(line.targetStationId
+            ? { targetStationId: line.targetStationId }
+            : {}),
+          buses: line.buses,
+        });
+      }
+    } catch (error) {
+      warnings.push({
+        stage: "stop_detail",
+        message: `Nearby fallback failed: ${errorMessage(error)}`,
+      });
+    }
+  }
+
   const stationInfo: StopBoardStation = {
     sId: station.sId,
     sn: station.sn,
