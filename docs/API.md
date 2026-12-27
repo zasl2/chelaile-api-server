@@ -429,6 +429,24 @@ All lines serving a physical stop, live buses, and nearby metro services.
 
 Multiple `stations[]` entries indicate that the stop name corresponds to several physical platforms.
 
+#### GET /v1/stops/board/stream
+
+Progressive stop board for the elder-friendly PWA. It returns newline-delimited JSON so the page can
+show the station and route names first, then live arrivals, full route stops, and timetables without
+waiting for one large response.
+
+Parameters are the same as `/v1/stops/detail` (`city_id`, `physical_st_id`, optional
+`namesake_st_id`, `first_line_id`, `lat`, `lng`). Events arrive in this order:
+
+1. `station`: station plus every direction and the initial buses from stop detail
+2. `realtime`: refreshed vehicles for every direction, sorted by `eta.travelTime` ascending
+3. `routes`: route stops, internal `lineNo`, and reverse-direction data
+4. `timetables`: first-stop timetable for every direction
+5. `done`: counts and warnings
+
+An `error` event is sent if the upstream request fails after the stream has started. The endpoint
+is `no-store`; the Worker makes the per-direction upstream queries internally.
+
 ### 3.5 Lines
 
 #### GET /v1/lines/detail

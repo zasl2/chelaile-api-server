@@ -40,6 +40,7 @@ function registerRoutes(router: Router, handlers: Handlers): void {
   router.get("/v1/search/more", handlers.searchMore);
   router.get("/v1/stops/nearby", handlers.nearbyStops);
   router.get("/v1/stops/detail", handlers.stopDetail);
+  router.get("/v1/stops/board/stream", handlers.stopBoardStream);
   router.get("/v1/lines/detail", handlers.lineDetail);
   router.get("/v1/lines/route", handlers.lineRoute);
   router.get("/v1/lines/realtime", handlers.lineRealtime);
