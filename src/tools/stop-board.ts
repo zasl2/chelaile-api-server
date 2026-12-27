@@ -1,9 +1,11 @@
 import {
   fetchLineDetailRaw,
+  fetchLineRouteRaw,
   fetchRefreshRaw,
   fetchTimetableRaw,
   type RawLineDetailResponse,
   type RawRefreshResponse,
+  type RawLineRouteResponse,
   type RawTimetableResponse,
 } from "./lines.js";
 import {
@@ -24,7 +26,13 @@ export interface StopBoardArgs {
 }
 
 export interface StopBoardWarning {
-  stage: "stop_detail" | "nearby" | "refresh" | "line_detail" | "timetable";
+  stage:
+    | "stop_detail"
+    | "nearby"
+    | "refresh"
+    | "line_detail"
+    | "route"
+    | "timetable";
   lineId?: string;
   message: string;
 }
@@ -33,6 +41,7 @@ export interface StopBoardCounts {
   directions: number;
   failedRefreshBatches: number;
   failedLineDetails: number;
+  failedRoutes: number;
   failedTimetables: number;
 }
 
@@ -60,6 +69,14 @@ export type StopBoardStreamEvent =
       rawLineDetails: Array<{
         lineId: string;
         raw: RawLineDetailResponse | null;
+      }>;
+    }
+  | {
+      type: "route";
+      at: string;
+      rawRoutes: Array<{
+        lineId: string;
+        raw: RawLineRouteResponse | null;
       }>;
     }
   | {
@@ -99,6 +116,7 @@ function emptyCounts(): StopBoardCounts {
     directions: 0,
     failedRefreshBatches: 0,
     failedLineDetails: 0,
+    failedRoutes: 0,
     failedTimetables: 0,
   };
 }
@@ -236,6 +254,9 @@ export async function fetchStopBoard(
       fetchLineDetailRaw(args.cityId, line.lineId, args.lat, args.lng),
     ),
   );
+  const routePromise = Promise.allSettled(
+    lines.map((line) => fetchLineRouteRaw(args.cityId, line.lineId)),
+  );
   const refreshPromise = Promise.allSettled(
     refreshBatches.map((lineStn) => fetchRefreshRaw(args.cityId, lineStn)),
   );
@@ -280,6 +301,31 @@ export async function fetchStopBoard(
     rawLineDetails: lines.map((line) => ({
       lineId: line.lineId,
       raw: rawLineDetails.get(line.lineId) ?? null,
+    })),
+  });
+
+  const routeResults = await routePromise;
+  const rawRoutes = new Map<string, RawLineRouteResponse>();
+  let failedRoutes = 0;
+  routeResults.forEach((result, index) => {
+    const line = lines[index];
+    if (result.status === "fulfilled") {
+      rawRoutes.set(line.lineId, result.value);
+    } else {
+      failedRoutes++;
+      warnings.push({
+        stage: "route",
+        lineId: line.lineId,
+        message: errorMessage(result.reason),
+      });
+    }
+  });
+  await emit({
+    type: "route",
+    at: new Date().toISOString(),
+    rawRoutes: lines.map((line) => ({
+      lineId: line.lineId,
+      raw: rawRoutes.get(line.lineId) ?? null,
     })),
   });
 
@@ -352,6 +398,7 @@ export async function fetchStopBoard(
     failedLineDetails: lineDetailResults.filter(
       (result) => result.status === "rejected",
     ).length,
+    failedRoutes,
     failedTimetables,
   };
   await emit({ type: "done", counts, warnings, generatedAt });
