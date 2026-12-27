@@ -1,15 +1,25 @@
 import {
-  fetchLineDetail,
-  fetchRefresh,
-  fetchTimetable,
+  fetchLineDetailRaw,
+  fetchLineRouteRaw,
+  fetchRefreshRaw,
+  fetchTimetableRaw,
+  reshapeLineDetail,
+  reshapeRefresh,
+  reshapeTimetable,
   type LeanLineDetail,
   type LeanRefresh,
   type LeanTimetable,
+  type RawLineDetailResponse,
+  type RawLineRouteResponse,
+  type RawRefreshResponse,
+  type RawTimetableResponse,
 } from "./lines.js";
 import {
-  fetchStopDetail,
+  fetchStopDetailRaw,
+  reshapeStopDetail,
   type LeanStation,
   type LeanStopDetail,
+  type RawStopDetailResponse,
 } from "./stops.js";
 
 export interface StopBoardArgs {
@@ -26,7 +36,7 @@ type RefreshLine = LeanRefresh["lines"][number];
 type RefreshBus = RefreshLine["buses"][number];
 
 export interface StopBoardWarning {
-  stage: "refresh" | "line_detail" | "timetable";
+  stage: "refresh" | "line_detail" | "route" | "timetable";
   lineId?: string;
   message: string;
 }
@@ -44,11 +54,16 @@ export interface StopBoardDirection {
   lastTime?: string;
   price?: string;
   stationsNum?: number;
+  preArrivalTime?: string;
+  depDesc?: string;
   routeStations: LeanLineDetail["stations"];
   reverseDirection: LeanLineDetail["reverseDirection"];
   vehicles: RefreshBus[];
   timetable: LeanTimetable | null;
   hasTimetable: boolean;
+  rawLineDetail?: RawLineDetailResponse;
+  rawRoute?: RawLineRouteResponse;
+  rawTimetable?: RawTimetableResponse;
 }
 
 export interface StopBoard {
@@ -57,6 +72,8 @@ export interface StopBoard {
   warnings: StopBoardWarning[];
   counts: StopBoardCounts;
   generatedAt: string;
+  rawStopDetail?: RawStopDetailResponse;
+  rawRefresh?: RawRefreshResponse[];
 }
 
 export interface StopBoardStation extends Omit<LeanStation, "lines"> {
@@ -71,6 +88,7 @@ export interface StopBoardCounts {
   timetablesWithoutSchedule: number;
   failedLineDetails: number;
   failedRefreshBatches: number;
+  failedRoutes: number;
   failedTimetables: number;
 }
 
@@ -94,11 +112,13 @@ export type StopBoardStreamEvent =
       at: string;
       station: StopBoardStation;
       directions: StopBoardSeedDirection[];
+      rawStopDetail: RawStopDetailResponse;
     }
   | {
       type: "realtime";
       at: string;
       directions: Array<{ lineId: string; vehicles: RefreshBus[] }>;
+      rawRefresh: RawRefreshResponse[];
     }
   | {
       type: "routes";
@@ -112,8 +132,19 @@ export type StopBoardStreamEvent =
         lastTime?: string;
         price?: string;
         stationsNum?: number;
+        preArrivalTime?: string;
+        depDesc?: string;
         routeStations: LeanLineDetail["stations"];
         reverseDirection: LeanLineDetail["reverseDirection"];
+        rawLineDetail: RawLineDetailResponse | null;
+      }>;
+    }
+  | {
+      type: "route";
+      at: string;
+      directions: Array<{
+        lineId: string;
+        rawRoute: RawLineRouteResponse | null;
       }>;
     }
   | {
@@ -123,6 +154,7 @@ export type StopBoardStreamEvent =
         lineId: string;
         timetable: LeanTimetable | null;
         hasTimetable: boolean;
+        rawTimetable: RawTimetableResponse | null;
       }>;
     }
   | {
@@ -136,16 +168,6 @@ export type StopBoardStreamEvent =
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-function sortVehicles(buses: RefreshBus[]): RefreshBus[] {
-  return [...buses].sort((a, b) => {
-    const at = a.eta?.travelTime;
-    const bt = b.eta?.travelTime;
-    const av = at != null && at > 0 ? at : Number.MAX_SAFE_INTEGER;
-    const bv = bt != null && bt > 0 ? bt : Number.MAX_SAFE_INTEGER;
-    return av - bv;
-  });
 }
 
 function fallbackVehicles(line: StopLine): RefreshBus[] {
@@ -173,7 +195,8 @@ export async function fetchStopBoard(
   const emit = async (event: StopBoardStreamEvent): Promise<void> => {
     if (onEvent) await onEvent(event);
   };
-  const detail = await fetchStopDetail(args);
+  const rawStopDetail = await fetchStopDetailRaw(args);
+  const detail = reshapeStopDetail(rawStopDetail);
   const station = detail.stations[0];
   if (!station) {
     const counts = {
@@ -182,6 +205,7 @@ export async function fetchStopBoard(
       timetablesWithoutSchedule: 0,
       failedLineDetails: 0,
       failedRefreshBatches: 0,
+      failedRoutes: 0,
       failedTimetables: 0,
     };
     const generatedAt = new Date().toISOString();
@@ -219,6 +243,7 @@ export async function fetchStopBoard(
     type: "station",
     at: new Date().toISOString(),
     station: stationInfo,
+    rawStopDetail,
     directions: lines.map((line) => ({
       lineId: line.lineId,
       name: line.name,
@@ -232,7 +257,7 @@ export async function fetchStopBoard(
       ...(line.firstTime ? { firstTime: line.firstTime } : {}),
       ...(line.lastTime ? { lastTime: line.lastTime } : {}),
       ...(line.price ? { price: line.price } : {}),
-      vehicles: sortVehicles(fallbackVehicles(line)),
+      vehicles: fallbackVehicles(line),
     })),
   });
 
@@ -263,20 +288,37 @@ export async function fetchStopBoard(
   }
 
   const lineDetailPromise = Promise.allSettled(
-    lines.map((line) =>
-      fetchLineDetail(args.cityId, line.lineId, args.lat, args.lng),
-    ),
+    lines.map(async (line) => {
+      const raw = await fetchLineDetailRaw(
+        args.cityId,
+        line.lineId,
+        args.lat,
+        args.lng,
+      );
+      return { raw, lean: reshapeLineDetail(raw) };
+    }),
+  );
+  const routePromise = Promise.allSettled(
+    lines.map(async (line) => ({
+      lineId: line.lineId,
+      raw: await fetchLineRouteRaw(args.cityId, line.lineId),
+    })),
   );
   const refreshPromise = Promise.allSettled(
-    refreshBatches.map((lineStn) => fetchRefresh(args.cityId, lineStn)),
+    refreshBatches.map(async (lineStn) => {
+      const raw = await fetchRefreshRaw(args.cityId, lineStn);
+      return { raw, lean: reshapeRefresh(raw) };
+    }),
   );
 
   const refreshResults = await refreshPromise;
   const refreshed = new Map<string, RefreshLine>();
+  const rawRefreshes: RawRefreshResponse[] = [];
   let failedRefreshBatches = 0;
   refreshResults.forEach((result, index) => {
     if (result.status === "fulfilled") {
-      for (const item of result.value.lines) {
+      rawRefreshes.push(result.value.raw);
+      for (const item of result.value.lean.lines) {
         refreshed.set(item.line.lineId, item);
       }
     } else {
@@ -292,18 +334,19 @@ export async function fetchStopBoard(
     at: new Date().toISOString(),
     directions: lines.map((line) => ({
       lineId: line.lineId,
-      vehicles: sortVehicles(
-        refreshed.get(line.lineId)?.buses ?? fallbackVehicles(line),
-      ),
+      vehicles: refreshed.get(line.lineId)?.buses ?? fallbackVehicles(line),
     })),
+    rawRefresh: rawRefreshes,
   });
 
   const lineDetailResults = await lineDetailPromise;
   const lineDetails = new Map<string, LeanLineDetail>();
+  const rawLineDetails = new Map<string, RawLineDetailResponse>();
   lineDetailResults.forEach((result, index) => {
     const line = lines[index];
     if (result.status === "fulfilled") {
-      lineDetails.set(line.lineId, result.value);
+      lineDetails.set(line.lineId, result.value.lean);
+      rawLineDetails.set(line.lineId, result.value.raw);
     } else {
       warnings.push({
         stage: "line_detail",
@@ -334,15 +377,45 @@ export async function fetchStopBoard(
         ...(lineDetail?.line.stationsNum != null
           ? { stationsNum: lineDetail.line.stationsNum }
           : {}),
+        ...(lineDetail?.preArrivalTime
+          ? { preArrivalTime: lineDetail.preArrivalTime }
+          : {}),
+        ...(lineDetail?.depDesc ? { depDesc: lineDetail.depDesc } : {}),
         routeStations: lineDetail?.stations ?? [],
         reverseDirection: lineDetail?.reverseDirection ?? null,
+        rawLineDetail: rawLineDetails.get(line.lineId) ?? null,
       };
     }),
   });
 
+  const routeResults = await routePromise;
+  const rawRoutes = new Map<string, RawLineRouteResponse>();
+  let failedRoutes = 0;
+  routeResults.forEach((result, index) => {
+    const line = lines[index];
+    if (result.status === "fulfilled") {
+      rawRoutes.set(line.lineId, result.value.raw);
+    } else {
+      failedRoutes++;
+      warnings.push({
+        stage: "route",
+        lineId: line.lineId,
+        message: errorMessage(result.reason),
+      });
+    }
+  });
+  await emit({
+    type: "route",
+    at: new Date().toISOString(),
+    directions: lines.map((line) => ({
+      lineId: line.lineId,
+      rawRoute: rawRoutes.get(line.lineId) ?? null,
+    })),
+  });
+
   const timetableJobs: Array<{
     lineId: string;
-    promise: Promise<LeanTimetable>;
+    promise: Promise<{ raw: RawTimetableResponse; lean: LeanTimetable }>;
   }> = [];
   for (const line of lines) {
     const lineDetail = lineDetails.get(line.lineId);
@@ -365,12 +438,15 @@ export async function fetchStopBoard(
     }
     timetableJobs.push({
       lineId: line.lineId,
-      promise: fetchTimetable({
-        cityId: args.cityId,
-        lineId: line.lineId,
-        lineNo,
-        direction: String(line.direction) as "0" | "1",
-      }),
+      promise: (async () => {
+        const raw = await fetchTimetableRaw({
+          cityId: args.cityId,
+          lineId: line.lineId,
+          lineNo,
+          direction: String(line.direction) as "0" | "1",
+        });
+        return { raw, lean: reshapeTimetable(raw) };
+      })(),
     });
   }
 
@@ -378,11 +454,13 @@ export async function fetchStopBoard(
     timetableJobs.map((job) => job.promise),
   );
   const timetables = new Map<string, LeanTimetable>();
+  const rawTimetables = new Map<string, RawTimetableResponse>();
   let failedTimetables = 0;
   timetableResults.forEach((result, index) => {
     const lineId = timetableJobs[index].lineId;
     if (result.status === "fulfilled") {
-      timetables.set(lineId, result.value);
+      timetables.set(lineId, result.value.lean);
+      rawTimetables.set(lineId, result.value.raw);
     } else {
       failedTimetables++;
       warnings.push({
@@ -404,6 +482,7 @@ export async function fetchStopBoard(
           timetable?.timeTableType === 1 &&
           Array.isArray(timetable.timetable) &&
           timetable.timetable.length > 0,
+        rawTimetable: rawTimetables.get(line.lineId) ?? null,
       };
     }),
   });
@@ -412,9 +491,7 @@ export async function fetchStopBoard(
     const lineDetail = lineDetails.get(line.lineId);
     const timetable = timetables.get(line.lineId) ?? null;
     const refresh = refreshed.get(line.lineId);
-    const vehicles = sortVehicles(
-      refresh?.buses ?? fallbackVehicles(line),
-    );
+    const vehicles = refresh?.buses ?? fallbackVehicles(line);
     const lineNo = lineDetail?.line.lineNo || null;
     const hasTimetable =
       timetable?.timeTableType === 1 &&
@@ -444,11 +521,24 @@ export async function fetchStopBoard(
       ...(lineDetail?.line.stationsNum != null
         ? { stationsNum: lineDetail.line.stationsNum }
         : {}),
+      ...(lineDetail?.preArrivalTime
+        ? { preArrivalTime: lineDetail.preArrivalTime }
+        : {}),
+      ...(lineDetail?.depDesc ? { depDesc: lineDetail.depDesc } : {}),
       routeStations: lineDetail?.stations ?? [],
       reverseDirection: lineDetail?.reverseDirection ?? null,
       vehicles,
       timetable,
       hasTimetable,
+      ...(rawLineDetails.get(line.lineId)
+        ? { rawLineDetail: rawLineDetails.get(line.lineId) }
+        : {}),
+      ...(rawRoutes.get(line.lineId)
+        ? { rawRoute: rawRoutes.get(line.lineId) }
+        : {}),
+      ...(rawTimetables.get(line.lineId)
+        ? { rawTimetable: rawTimetables.get(line.lineId) }
+        : {}),
     };
   });
 
@@ -465,6 +555,7 @@ export async function fetchStopBoard(
       (result) => result.status === "rejected",
     ).length,
     failedRefreshBatches,
+    failedRoutes,
     failedTimetables,
   };
   await emit({
@@ -481,5 +572,7 @@ export async function fetchStopBoard(
     warnings,
     counts,
     generatedAt,
+    rawStopDetail,
+    rawRefresh: rawRefreshes,
   };
 }

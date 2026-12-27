@@ -104,14 +104,14 @@ export const RefreshInput = z
 
 // ---------- raw types ----------
 
-interface RawTravel {
+export interface RawTravel {
   order?: number;
   travelTime?: number;
   arrivalTime?: number;
   recommTip?: string;
 }
 
-interface RawBus {
+export interface RawBus {
   busId?: string;
   licence?: string;
   order?: number;
@@ -129,7 +129,7 @@ interface RawBus {
   travels?: RawTravel[];
 }
 
-interface RawLineField {
+export interface RawLineField {
   lineId?: string;
   name?: string;
   lineNo?: string;
@@ -142,14 +142,14 @@ interface RawLineField {
   stationsNum?: number;
 }
 
-interface RawMetro {
+export interface RawMetro {
   lineId?: string;
   fullName?: string;
   lineNo?: string;
   color?: string;
 }
 
-interface RawStation {
+export interface RawStation {
   order?: number;
   sId?: string;
   sn?: string;
@@ -160,7 +160,7 @@ interface RawStation {
   metros?: RawMetro[];
 }
 
-interface RawOtherLine {
+export interface RawOtherLine {
   lineId?: string;
   startSn?: string;
   endSn?: string;
@@ -169,7 +169,7 @@ interface RawOtherLine {
   price?: string;
 }
 
-interface RawLineDetailResponse {
+export interface RawLineDetailResponse {
   line?: RawLineField;
   stations?: RawStation[];
   buses?: RawBus[];
@@ -191,11 +191,11 @@ interface RawBusListResponse {
   buses?: RawBus[];
 }
 
-interface RawLineRouteResponse {
+export interface RawLineRouteResponse {
   route?: Array<{ lat: number; lng: number; stopOrder?: number }>;
 }
 
-interface RawTimetableBlock {
+export interface RawTimetableBlock {
   fTime?: string;
   eTime?: string;
   depInterval?: number;
@@ -205,21 +205,21 @@ interface RawTimetableBlock {
   type?: number;
 }
 
-interface RawTimetableEnvelope {
+export interface RawTimetableEnvelope {
   depTitle?: string;
   depDesc?: string;
   tip?: string;
   timetable?: RawTimetableBlock[];
 }
 
-interface RawTimetableResponse {
+export interface RawTimetableResponse {
   line?: RawLineField;
   timeTableType?: number;
   timetable?: unknown;
   scheduleTags?: unknown[];
 }
 
-interface RawRefreshResponse {
+export interface RawRefreshResponse {
   lines?: Array<{
     line?: RawLineField;
     buses?: RawBus[];
@@ -567,13 +567,13 @@ export function reshapeRefresh(raw: RawRefreshResponse): LeanRefresh {
 
 // ---------- fetch (shared by MCP tools and HTTP API) ----------
 
-export async function fetchLineDetail(
+export async function fetchLineDetailRaw(
   cityId: string,
   lineId: string,
   lat?: string,
   lng?: string,
-): Promise<LeanLineDetail> {
-  const raw = await request<RawLineDetailResponse>(
+): Promise<RawLineDetailResponse> {
+  return request<RawLineDetailResponse>(
     `${BASE_URL}/bus/line!encryptedLineDetail.action`,
     {
       ...DEFAULT_PARAMS,
@@ -586,15 +586,22 @@ export async function fetchLineDetail(
       geo_lng: lng ?? "",
     },
   );
-  return reshapeLineDetail(raw);
 }
 
-export async function fetchLineRoute(
+export async function fetchLineDetail(
   cityId: string,
   lineId: string,
-  includeShape: boolean,
-): Promise<LeanLineRoute> {
-  const raw = await request<RawLineRouteResponse>(
+  lat?: string,
+  lng?: string,
+): Promise<LeanLineDetail> {
+  return reshapeLineDetail(await fetchLineDetailRaw(cityId, lineId, lat, lng));
+}
+
+export async function fetchLineRouteRaw(
+  cityId: string,
+  lineId: string,
+): Promise<RawLineRouteResponse> {
+  return request<RawLineRouteResponse>(
     `${BASE_URL}/bus/line!lineRoute.action`,
     {
       ...DEFAULT_PARAMS,
@@ -603,7 +610,14 @@ export async function fetchLineRoute(
       lineId,
     },
   );
-  return reshapeLineRoute(raw, includeShape);
+}
+
+export async function fetchLineRoute(
+  cityId: string,
+  lineId: string,
+  includeShape: boolean,
+): Promise<LeanLineRoute> {
+  return reshapeLineRoute(await fetchLineRouteRaw(cityId, lineId), includeShape);
 }
 
 export interface LineRealtimeArgs {
@@ -677,10 +691,10 @@ export interface TimetableArgs {
   direction: "0" | "1";
 }
 
-export async function fetchTimetable(
+export async function fetchTimetableRaw(
   args: TimetableArgs,
-): Promise<LeanTimetable> {
-  const raw = await request<RawTimetableResponse>(
+): Promise<RawTimetableResponse> {
+  return request<RawTimetableResponse>(
     `${BASE_URL}/bus/line!preStartTimetableNew.action`,
     {
       ...DEFAULT_PARAMS,
@@ -691,14 +705,19 @@ export async function fetchTimetable(
       tabType: "0",
     },
   );
-  return reshapeTimetable(raw);
 }
 
-export async function fetchRefresh(
+export async function fetchTimetable(
+  args: TimetableArgs,
+): Promise<LeanTimetable> {
+  return reshapeTimetable(await fetchTimetableRaw(args));
+}
+
+export async function fetchRefreshRaw(
   cityId: string,
   lineStn: string,
-): Promise<LeanRefresh> {
-  const raw = await request<RawRefreshResponse>(
+): Promise<RawRefreshResponse> {
+  return request<RawRefreshResponse>(
     `${BASE_URL}/bus/line!encryptedTsfRealInfos.action`,
     {
       ...DEFAULT_PARAMS,
@@ -708,7 +727,13 @@ export async function fetchRefresh(
       lineStn,
     },
   );
-  return reshapeRefresh(raw);
+}
+
+export async function fetchRefresh(
+  cityId: string,
+  lineStn: string,
+): Promise<LeanRefresh> {
+  return reshapeRefresh(await fetchRefreshRaw(cityId, lineStn));
 }
 
 // ---------- markdown renderers ----------

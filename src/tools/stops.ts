@@ -67,7 +67,7 @@ export const StopDetailInput = z
 
 // ---------- types & reshape ----------
 
-interface RawBus {
+export interface RawBus {
   busId?: string;
   order?: number;
   arrivalTime?: number;
@@ -76,7 +76,7 @@ interface RawBus {
   capacity?: number;
 }
 
-interface RawLineField {
+export interface RawLineField {
   lineId?: string;
   name?: string;
   lineNo?: string;
@@ -92,7 +92,7 @@ interface RawLineField {
   state?: number;
 }
 
-interface RawLineItem {
+export interface RawLineItem {
   line?: RawLineField;
   preArrivalTime?: string;
   targetStation?: { sId?: string; sn?: string; order?: number };
@@ -126,14 +126,14 @@ interface RawNearbyResponse {
   nearSts?: RawNearStop[];
 }
 
-interface RawMetro {
+export interface RawMetro {
   lineId?: string;
   fullName?: string;
   lineNo?: string;
   color?: string;
 }
 
-interface RawStation {
+export interface RawStation {
   sId?: string;
   sn?: string;
   lat?: number;
@@ -143,7 +143,7 @@ interface RawStation {
   metros?: RawMetro[];
 }
 
-interface RawStopDetailResponse {
+export interface RawStopDetailResponse {
   stationList?: RawStation[];
 }
 
@@ -384,10 +384,10 @@ export interface StopDetailArgs {
   lng?: string;
 }
 
-export async function fetchStopDetail(
+export async function fetchStopDetailRaw(
   args: StopDetailArgs,
-): Promise<LeanStopDetail> {
-  const raw = await request<RawStopDetailResponse>(
+): Promise<RawStopDetailResponse> {
+  return request<RawStopDetailResponse>(
     `${BASE_URL}/bus/stop!encryptedPhyStnDetail.action`,
     {
       ...DEFAULT_PARAMS,
@@ -405,7 +405,12 @@ export async function fetchStopDetail(
       permission: "0",
     },
   );
-  return reshapeStopDetail(raw);
+}
+
+export async function fetchStopDetail(
+  args: StopDetailArgs,
+): Promise<LeanStopDetail> {
+  return reshapeStopDetail(await fetchStopDetailRaw(args));
 }
 
 // ---------- markdown renderers ----------
