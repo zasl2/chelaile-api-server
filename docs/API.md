@@ -456,6 +456,19 @@ The endpoint is `no-store` and returns realtime data. A 12-direction stop makes 
 upstream subrequests inside one Worker invocation. Normal stops fit the Workers free-plan
 subrequest limit; extremely large interchanges may need to be split.
 
+#### GET /v1/stops/board/stream
+
+Same parameters as `/v1/stops/board`, returned as newline-delimited JSON so the PWA can render
+without waiting for the complete response. Events arrive in this order:
+
+1. `station`: station plus every direction and the first bus from stop detail
+2. `realtime`: refreshed vehicles for every direction
+3. `routes`: route stops, internal `lineNo`, and reverse-direction data
+4. `timetables`: first-stop timetable for every direction
+5. `done`: counts and warnings
+
+An `error` event is sent if the upstream request fails after the stream has started.
+
 ### 3.5 Lines
 
 #### GET /v1/lines/detail

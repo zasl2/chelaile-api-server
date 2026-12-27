@@ -52,6 +52,7 @@ export const ENDPOINT_INDEX: EndpointDoc[] = [
   { method: "GET", path: "/v1/stops/nearby", description: "Nearby stops + realtime arrivals" },
   { method: "GET", path: "/v1/stops/detail", description: "All lines + buses + metro for a stop" },
   { method: "GET", path: "/v1/stops/board", description: "One-request stop board: all directions, routes, vehicles and timetables" },
+  { method: "GET", path: "/v1/stops/board/stream", description: "Progressive NDJSON stop board: station, realtime, routes, timetables" },
   { method: "GET", path: "/v1/lines/detail", description: "Full line info: stops + live buses" },
   { method: "GET", path: "/v1/lines/route", description: "Line polyline coordinates for maps" },
   { method: "GET", path: "/v1/lines/realtime", description: "Realtime buses + ETA for (line, stop)" },
@@ -171,6 +172,40 @@ export function createHandlers(deps: HandlerDeps) {
         lng: q.lng,
       });
       sendJson(ctx.res, 200, data, { "Cache-Control": "no-store" });
+    },
+
+    async stopBoardStream(ctx: RequestContext): Promise<void> {
+      const q = parseParams(stopDetailQuery, Object.fromEntries(ctx.url.searchParams));
+      ctx.res.writeHead(200, {
+        "Content-Type": "application/x-ndjson; charset=utf-8",
+        "Cache-Control": "no-store, no-transform",
+        "X-Accel-Buffering": "no",
+      });
+      try {
+        await fetchStopBoard(
+          {
+            cityId: q.city_id,
+            physicalStId: q.physical_st_id,
+            namesakeStId: q.namesake_st_id,
+            firstLineId: q.first_line_id,
+            lat: q.lat,
+            lng: q.lng,
+          },
+          async (event) => {
+            ctx.res.write(`${JSON.stringify(event)}\n`);
+          },
+        );
+      } catch (error) {
+        ctx.res.write(
+          `${JSON.stringify({
+            type: "error",
+            at: new Date().toISOString(),
+            message: error instanceof Error ? error.message : String(error),
+          })}\n`,
+        );
+      } finally {
+        ctx.res.end();
+      }
     },
 
     async lineDetail(ctx: RequestContext): Promise<void> {

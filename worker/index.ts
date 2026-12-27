@@ -381,6 +381,56 @@ async function stopBoard({ url }: Ctx): Promise<Response> {
   );
 }
 
+async function stopBoardStream({ url }: Ctx): Promise<Response> {
+  const q = parseParams(stopDetailQuery, Object.fromEntries(url.searchParams));
+  const encoder = new TextEncoder();
+  const { readable, writable } = new TransformStream();
+  const writer = writable.getWriter();
+  const write = async (event: unknown): Promise<void> => {
+    await writer.write(encoder.encode(`${JSON.stringify(event)}\n`));
+  };
+
+  void (async () => {
+    try {
+      await fetchStopBoard(
+        {
+          cityId: q.city_id,
+          physicalStId: q.physical_st_id,
+          namesakeStId: q.namesake_st_id,
+          firstLineId: q.first_line_id,
+          lat: q.lat,
+          lng: q.lng,
+        },
+        write,
+      );
+    } catch (error) {
+      try {
+        await write({
+          type: "error",
+          at: new Date().toISOString(),
+          message: error instanceof Error ? error.message : String(error),
+        });
+      } catch {
+        // The client may already have disconnected.
+      }
+    } finally {
+      try {
+        await writer.close();
+      } catch {
+        // The client may already have disconnected.
+      }
+    }
+  })();
+
+  return new Response(readable, {
+    headers: {
+      "Content-Type": "application/x-ndjson; charset=utf-8",
+      "Cache-Control": "no-store, no-transform",
+      "X-Accel-Buffering": "no",
+    },
+  });
+}
+
 async function lineDetail({ url }: Ctx): Promise<Response> {
   const q = parseParams(lineDetailQuery, Object.fromEntries(url.searchParams));
   return json(
@@ -479,6 +529,7 @@ const routes: Record<string, Handler> = {
   "/v1/stops/nearby": nearbyStops,
   "/v1/stops/detail": stopDetail,
   "/v1/stops/board": stopBoard,
+  "/v1/stops/board/stream": stopBoardStream,
   "/v1/lines/detail": lineDetail,
   "/v1/lines/route": lineRoute,
   "/v1/lines/realtime": lineRealtime,
